@@ -15,6 +15,7 @@ on:
         default: ''
 permissions:
   contents: read
+  id-token: write   # Anmeldung am Lex-Lines-Server ohne Passwort (OIDC)
 jobs:
   pflege:
     runs-on: ubuntu-latest
@@ -37,7 +38,6 @@ jobs:
           restore-keys: mdcache-
       - name: Pflege
         env:
-          CONTENT_TOKEN: ${{ secrets.CONTENT_TOKEN }}
           AKTION: ${{ inputs.aktion || 'nacht' }}
           ZEIT_MIN: '300'
           ANGABE: ${{ inputs.angabe }}

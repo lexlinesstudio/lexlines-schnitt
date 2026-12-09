@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Täglicher Schnitt: holt Material je Kategorie aus der Mediathek, baut einen Reel und eine Story und legt beides in „Content heute“ ab.
 
-Läuft im GitHub-Workflow (.github/workflows/content.yml). Benötigt die Umgebungsvariable CONTENT_TOKEN.
+Läuft im GitHub-Workflow (.github/workflows/content.yml). Anmeldung am Server per GitHub-OIDC (kein Passwort nötig).
 Kategorien: Tattoo, Haarpigmentierung, Permanent Make-up (Augenbrauen + Lippen).
 """
 import datetime
@@ -19,7 +19,21 @@ from zoneinfo import ZoneInfo
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 API = os.environ.get("CONTENT_API", "https://app.lexlines.de/api/content.php")
-TOKEN = os.environ["CONTENT_TOKEN"]
+TOKEN = os.environ.get("CONTENT_TOKEN", "")
+_OIDC = {"t": "", "at": 0.0}
+
+
+def auth_headers():
+    """Ohne gespeichertes Passwort: GitHub stellt pro Lauf ein signiertes Kurzzeit-Ticket aus (OIDC), der Server prüft es."""
+    import time
+    if TOKEN:
+        return {"X-Token": TOKEN}
+    if not _OIDC["t"] or time.time() - _OIDC["at"] > 240:
+        req = urllib.request.Request(os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"] + "&audience=lexlines-content",
+                                     headers={"Authorization": "Bearer " + os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            _OIDC["t"], _OIDC["at"] = json.loads(r.read())["value"], time.time()
+    return {"X-GitHub-OIDC": _OIDC["t"]}
 PER_RUN = 5
 SHOW_N = 8   # Szenen je Foto-Show (Fotos, jede dritte ein Video)
 GRID_N = 4   # Videos je Raster-Reel  # Dateien pro Kategorie und Tag
@@ -36,7 +50,7 @@ def api_request(url, data=None, headers=None, tries=8):
     import time
     for n in range(tries):
         try:
-            req = urllib.request.Request(url, data=data, headers={"X-Token": TOKEN, "User-Agent": "LexLines-Content/1.0", **(headers or {})})
+            req = urllib.request.Request(url, data=data, headers={**auth_headers(), "User-Agent": "LexLines-Content/1.0", **(headers or {})})
             with urllib.request.urlopen(req, timeout=60) as r:
                 return r.read()
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:

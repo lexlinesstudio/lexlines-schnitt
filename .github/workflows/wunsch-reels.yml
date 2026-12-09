@@ -7,6 +7,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  id-token: write   # Anmeldung am Lex-Lines-Server ohne Passwort (OIDC)
 jobs:
   wunsch:
     runs-on: ubuntu-latest
@@ -14,10 +15,9 @@ jobs:
     steps:
       - name: Offene Aufträge?
         id: chk
-        env:
-          CONTENT_TOKEN: ${{ secrets.CONTENT_TOKEN }}
         run: |
-          n=$(curl -sS --max-time 30 -H "X-Token: $CONTENT_TOKEN" "https://app.lexlines.de/api/content.php?requests=1" | python3 -c "import json,sys;print(len(json.load(sys.stdin).get('items') or []))" || echo 0)
+          T=$(curl -sS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=lexlines-content" | python3 -c "import json,sys;print(json.load(sys.stdin)['value'])")
+          n=$(curl -sS --max-time 30 -H "X-GitHub-OIDC: $T" "https://app.lexlines.de/api/content.php?requests=1" | python3 -c "import json,sys;print(len(json.load(sys.stdin).get('items') or []))" || echo 0)
           echo "Offene Wunsch-Reels: $n"
           echo "n=$n" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
@@ -35,6 +35,5 @@ jobs:
       - name: Reels schneiden
         if: steps.chk.outputs.n != '0'
         env:
-          CONTENT_TOKEN: ${{ secrets.CONTENT_TOKEN }}
           NUR_WUENSCHE: '1'
         run: python3 -u scripts/content/daily.py
