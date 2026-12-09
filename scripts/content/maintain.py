@@ -360,14 +360,23 @@ def nacht():
 
 def nachpruefen():
     """Wegen Text Aussortiertes erneut prüfen: nur Dateien mit viel Text bleiben in „Aussortiert“,
-    der Rest kommt nach „Neu / unsortiert“ (und wird dann einsortiert). Danach Bögen von „Neu / unsortiert“."""
-    from concurrent.futures import ThreadPoolExecutor
+    der Rest kommt nach „Neu / unsortiert“ (und wird dann einsortiert). Danach Bögen von „Neu / unsortiert“.
+    Robust: Ergebnisse in Fertig-Reihenfolge, Rückgabe in kleinen Paketen, Zeitlimit, Fortschritt im Log,
+    bereits als „viel Text“ bestätigte Dateien werden beim nächsten Lauf übersprungen."""
+    from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError as FTimeout
     import analyze
+    t0 = time.time()
+    limit = float(os.environ.get("ZEIT_MIN", "300")) * 60
+    os.makedirs(CACHE, exist_ok=True)
+    hfile = os.path.join(CACHE, "nachpruefen_text.json")
+    heavy_known = set(json.load(open(hfile))) if os.path.exists(hfile) else set()
     ids = [int(x) for x in ANGABE.replace(" ", "").split(",") if x.strip().isdigit()]
     data = json.loads(daily.api_request(f"{daily.API}?list=1&area=all"))
     items = {int(m["id"]): m for m in data["items"]}
     ids = [i for i in ids if i in items and items[i]["area"] == "aussortiert" and int(items[i].get("used") or 0) < 9999]
-    print(f"Nachprüfen: {len(ids)} Dateien")
+    skip = [i for i in ids if i in heavy_known]
+    ids = [i for i in ids if i not in heavy_known]
+    print(f"Nachprüfen: {len(ids)} Dateien (schon bestätigt viel Text, übersprungen: {len(skip)})", flush=True)
 
     def check(mid):
         m = items[mid]
@@ -382,28 +391,47 @@ def nachpruefen():
                 found, boxes = analyze._text_scan(path, times, not is_video)
                 return mid, bool(found and analyze.free_region(boxes) is None)
             except Exception as e:  # noqa: BLE001
-                print(f"  {mid}: übersprungen ({e})")
+                print(f"  {mid}: übersprungen ({e})", flush=True)
                 return mid, None
-    back, stay, err = [], 0, 0
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        for n, (mid, heavy) in enumerate(pool.map(check, ids), 1):
+
+    back, stay, err, moved, done = [], 0, 0, 0, 0
+
+    def flush_back():
+        nonlocal moved
+        if back:
+            post_form("move=1", {"area": "eingang", "ids": ",".join(map(str, back))})
+            print(f"  → Neu / unsortiert: {','.join(map(str, back))}", flush=True)
+            moved += len(back)
+            back.clear()
+
+    pool = ThreadPoolExecutor(max_workers=4)
+    futs = [pool.submit(check, mid) for mid in ids]
+    try:
+        for fut in as_completed(futs, timeout=max(60, limit - (time.time() - t0))):
+            mid, heavy = fut.result()
+            done += 1
             if heavy is None:
                 err += 1
             elif heavy:
                 stay += 1
+                heavy_known.add(mid)
             else:
                 back.append(mid)
-            if len(back) >= 40:
-                post_form("move=1", {"area": "eingang", "ids": ",".join(map(str, back))})
-                print(f"  → Neu / unsortiert: {','.join(map(str, back))}")
-                back.clear()
-            if n % 50 == 0:
-                print(f"  … {n}/{len(ids)}")
-    if back:
-        post_form("move=1", {"area": "eingang", "ids": ",".join(map(str, back))})
-        print(f"  → Neu / unsortiert: {','.join(map(str, back))}")
-    print(f"ERGEBNIS: bleibt aussortiert (viel Text) {stay} · zurück nach Neu/unsortiert {len(ids) - stay - err} · nicht prüfbar {err}")
-    boegen_eingang()
+            if len(back) >= 10:
+                flush_back()
+            if done % 25 == 0:
+                json.dump(sorted(heavy_known), open(hfile, "w"))
+                print(f"  … {done}/{len(ids)} · {int((time.time() - t0) / 60)} Min · zurück {moved + len(back)} · bleibt {stay}", flush=True)
+    except FTimeout:
+        print(f"Zeitlimit erreicht – Rest macht der nächste Lauf ({len(ids) - done} offen)", flush=True)
+    for f in futs:
+        f.cancel()
+    pool.shutdown(wait=False, cancel_futures=True)
+    flush_back()
+    json.dump(sorted(heavy_known), open(hfile, "w"))
+    print(f"ERGEBNIS: bleibt aussortiert (viel Text) {stay + len(skip)} · zurück nach Neu/unsortiert {moved} · nicht prüfbar {err} · offen {len(ids) - done}", flush=True)
+    if done == len(ids):
+        boegen_eingang()
 
 
 def boegen_eingang():
