@@ -46,16 +46,38 @@ jobs:
           mkdir -p /tmp/unz && cd /tmp/unz && unzip -q /tmp/src.zip && rm /tmp/src.zip
           mv /tmp/unz/*/ /tmp/src
           test -f /tmp/src/package.json
-      - name: Medien von der Live-Website ergänzen
+      - name: Medien aus Git LFS (über den eigenen Server)
         if: steps.done.outputs.cache-hit != 'true' || steps.sha.outputs.immer == '1'
         working-directory: /tmp/src
         run: |
-          n=0
-          grep -rlZ --include='*' '^version https://git-lfs' public/images 2>/dev/null | while IFS= read -r -d '' f; do
-            u="https://www.lexlines.de/${f#public/}"
-            curl -sS -f --max-time 120 -o "$f.tmp" "$(python3 -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1],safe=':/'))" "$u")" && mv "$f.tmp" "$f" || rm -f "$f.tmp"
-          done
-          echo "Platzhalter übrig: $(grep -rl '^version https://git-lfs' public/images 2>/dev/null | wc -l)"
+          python3 - <<'PY'
+          import hashlib, json, os, sys, time, urllib.parse, urllib.request
+          T = {"t": "", "at": 0}
+          def tok():
+              if time.time() - T["at"] > 200:
+                  r = urllib.request.Request(os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"] + "&audience=lexlines-content",
+                                             headers={"Authorization": "Bearer " + os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]})
+                  T["t"], T["at"] = json.loads(urllib.request.urlopen(r, timeout=30).read())["value"], time.time()
+              return T["t"]
+          ok = bad = 0
+          for base, _d, names in os.walk("public/images"):
+              for n in names:
+                  f = os.path.join(base, n)
+                  head = open(f, "rb").read(300)
+                  if not head.startswith(b"version https://git-lfs"):
+                      continue
+                  oid = [l.split(b":")[1].strip().decode() for l in head.splitlines() if l.startswith(b"oid sha256:")][0]
+                  url = "https://app.lexlines.de/api/site.php?lfsget=" + urllib.parse.quote(f)
+                  try:
+                      data = urllib.request.urlopen(urllib.request.Request(url, headers={"X-GitHub-OIDC": tok()}), timeout=300).read()
+                  except Exception as e:
+                      print("  fehlt:", f, e); bad += 1; continue
+                  if hashlib.sha256(data).hexdigest() != oid:
+                      print("  Prüfsumme falsch:", f); bad += 1; continue
+                  open(f, "wb").write(data); ok += 1
+          print(f"Medien geladen: {ok}, Fehler: {bad}")
+          sys.exit(1 if bad else 0)
+          PY
       - uses: actions/setup-node@v4
         if: steps.done.outputs.cache-hit != 'true' || steps.sha.outputs.immer == '1'
         with:
