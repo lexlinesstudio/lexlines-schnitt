@@ -383,11 +383,13 @@ def nachpruefen():
                 return mid, bool(found and analyze.free_region(boxes) is None)
             except Exception as e:  # noqa: BLE001
                 print(f"  {mid}: übersprungen ({e})")
-                return mid, True
-    back, stay = [], 0
+                return mid, None
+    back, stay, err = [], 0, 0
     with ThreadPoolExecutor(max_workers=4) as pool:
         for n, (mid, heavy) in enumerate(pool.map(check, ids), 1):
-            if heavy:
+            if heavy is None:
+                err += 1
+            elif heavy:
                 stay += 1
             else:
                 back.append(mid)
@@ -400,7 +402,7 @@ def nachpruefen():
     if back:
         post_form("move=1", {"area": "eingang", "ids": ",".join(map(str, back))})
         print(f"  → Neu / unsortiert: {','.join(map(str, back))}")
-    print(f"ERGEBNIS: bleibt aussortiert (viel Text) {stay} · zurück nach Neu/unsortiert {len(ids) - stay}")
+    print(f"ERGEBNIS: bleibt aussortiert (viel Text) {stay} · zurück nach Neu/unsortiert {len(ids) - stay - err} · nicht prüfbar {err}")
     boegen_eingang()
 
 
