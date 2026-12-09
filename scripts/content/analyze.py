@@ -134,8 +134,12 @@ def _text_scan(path, times, is_photo):
                 png = os.path.join(tmp, f"v{k}.png")
                 subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", src, "-vf", vf, png],
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
-                r = subprocess.run(["tesseract", png, "stdout", "--psm", "11", "-l", "deu+eng", "tsv"],
-                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, timeout=90)
+                try:  # ein Kern je tesseract (mehrere laufen parallel); hängt eine Variante, die nächste prüfen
+                    r = subprocess.run(["tesseract", png, "stdout", "--psm", "11", "-l", "deu+eng", "tsv"],
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True,
+                                       timeout=120, env=dict(os.environ, OMP_THREAD_LIMIT="1"))
+                except subprocess.TimeoutExpired:
+                    continue
                 words, long_word, here = 0, False, []
                 for line in r.stdout.splitlines()[1:]:
                     parts = line.split("\t")
