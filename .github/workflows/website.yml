@@ -67,7 +67,8 @@ jobs:
                   if not head.startswith(b"version https://git-lfs"):
                       continue
                   oid = [l.split(b":")[1].strip().decode() for l in head.splitlines() if l.startswith(b"oid sha256:")][0]
-                  url = "https://app.lexlines.de/api/site.php?lfsget=" + urllib.parse.quote(f)
+                  size = [l.split(b" ")[1].strip().decode() for l in head.splitlines() if l.startswith(b"size ")][0]
+                  url = f"https://app.lexlines.de/api/site.php?lfsget=1&oid={oid}&size={size}"
                   try:
                       data = urllib.request.urlopen(urllib.request.Request(url, headers={"X-GitHub-OIDC": tok()}), timeout=300).read()
                   except Exception as e:
