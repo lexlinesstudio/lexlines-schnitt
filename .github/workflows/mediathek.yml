@@ -1,0 +1,44 @@
+name: Lex Lines – Mediathek pflegen
+on:
+  schedule:
+    - cron: '30 0 * * *'   # jede Nacht: neue Uploads prüfen (Doppelte, Text, Collagen, Vorschaubilder)
+  workflow_dispatch:
+    inputs:
+      aktion:
+        description: 'pruefen | verschieben | sperren | loeschen'
+        type: choice
+        options: [nacht, nachpruefen, boegen, pruefen, doppelte_loeschen, verschieben, sperren, loeschen]
+        default: nacht
+      angabe:
+        description: 'verschieben: "haar:12,15;pmu:40" · loeschen: "12,15,18"'
+        type: string
+        default: ''
+permissions:
+  contents: read
+jobs:
+  pflege:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350   # was nicht fertig wird, macht die nächste Nacht weiter
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Werkzeuge
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg tesseract-ocr tesseract-ocr-deu
+          pip install -q numpy opencv-python-headless
+      - name: Fingerabdrücke aus früheren Läufen
+        uses: actions/cache@v4
+        with:
+          path: .mdcache
+          key: mdcache-${{ github.run_id }}
+          restore-keys: mdcache-
+      - name: Pflege
+        env:
+          CONTENT_TOKEN: ${{ secrets.CONTENT_TOKEN }}
+          AKTION: ${{ inputs.aktion || 'nacht' }}
+          ZEIT_MIN: '300'
+          ANGABE: ${{ inputs.angabe }}
+        run: python3 -u scripts/content/maintain.py

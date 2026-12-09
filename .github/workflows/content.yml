@@ -1,0 +1,37 @@
+name: Lex Lines – täglicher Schnitt (Content heute)
+on:
+  schedule:
+    - cron: '30 4 * * *'   # täglich 05:30 Berlin (öffentliches Repo: Minuten kostenlos)
+  workflow_dispatch:
+    inputs:
+      vorschau:
+        description: 'Nur Vorschau (nichts in Content heute ablegen)'
+        type: boolean
+        default: false
+      anzahl:
+        description: 'Reels je Kategorie (leer = Tagesvorrat: Tattoo 2, Haar 1, PMU 1)'
+        type: string
+        default: ''
+permissions:
+  contents: read
+jobs:
+  schnitt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: ffmpeg installieren
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg tesseract-ocr tesseract-ocr-deu
+          pip install -q numpy opencv-python-headless
+          ffmpeg -version | head -1
+      - name: Reels und Stories erstellen
+        env:
+          CONTENT_TOKEN: ${{ secrets.CONTENT_TOKEN }}
+          PREVIEW: ${{ inputs.vorschau && '1' || '' }}
+          ANZAHL: ${{ inputs.anzahl || '' }}
+        run: python3 -u scripts/content/daily.py

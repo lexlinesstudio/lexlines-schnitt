@@ -1,0 +1,40 @@
+name: Lex Lines – Wunsch-Reels aus der Mediathek
+# In der Mediathek ausgewählte Dateien („Reel daraus erstellen“) schneiden.
+# Ohne offenen Auftrag endet der Lauf nach Sekunden (1 Gratis-Minute).
+on:
+  schedule:
+    - cron: '17 6-19 * * *'   # stündlich tagsüber (UTC)
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  wunsch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Offene Aufträge?
+        id: chk
+        env:
+          CONTENT_TOKEN: ${{ secrets.CONTENT_TOKEN }}
+        run: |
+          n=$(curl -sS --max-time 30 -H "X-Token: $CONTENT_TOKEN" "https://app.lexlines.de/api/content.php?requests=1" | python3 -c "import json,sys;print(len(json.load(sys.stdin).get('items') or []))" || echo 0)
+          echo "Offene Wunsch-Reels: $n"
+          echo "n=$n" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.chk.outputs.n != '0'
+      - uses: actions/setup-python@v5
+        if: steps.chk.outputs.n != '0'
+        with:
+          python-version: '3.12'
+      - name: Werkzeuge
+        if: steps.chk.outputs.n != '0'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg tesseract-ocr tesseract-ocr-deu
+          pip install -q numpy opencv-python-headless
+      - name: Reels schneiden
+        if: steps.chk.outputs.n != '0'
+        env:
+          CONTENT_TOKEN: ${{ secrets.CONTENT_TOKEN }}
+          NUR_WUENSCHE: '1'
+        run: python3 -u scripts/content/daily.py
