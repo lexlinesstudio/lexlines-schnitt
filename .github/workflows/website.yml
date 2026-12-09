@@ -1,0 +1,90 @@
+name: Website lexlines.de veröffentlichen
+# Baut die Website aus dem privaten Repo (Quellstand kommt über den eigenen Server, Anmeldung per OIDC)
+# und lädt nur geänderte Dateien hoch. Stündlich: ohne neuen Stand endet der Lauf nach Sekunden.
+# Täglich 03:30 UTC immer (neue Blogbeiträge mit Datum werden sichtbar).
+on:
+  schedule:
+    - cron: '7 * * * *'
+  workflow_dispatch:
+    inputs:
+      immer:
+        description: 'Auch ohne neuen Stand bauen'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: website
+  cancel-in-progress: false
+jobs:
+  bauen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Neuer Stand?
+        id: sha
+        run: |
+          T=$(curl -sS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=lexlines-content" | python3 -c "import json,sys;print(json.load(sys.stdin)['value'])")
+          S=$(curl -sS --max-time 60 -H "X-GitHub-OIDC: $T" "https://app.lexlines.de/api/site.php?sha=1" | python3 -c "import json,sys;print(json.load(sys.stdin)['sha'])")
+          echo "Stand: ${S:0:7}"
+          echo "sha=$S" >> "$GITHUB_OUTPUT"
+          H=$(date -u +%H)
+          if [ "$H" = "03" ] || [ "${{ inputs.immer }}" = "true" ]; then echo "immer=1" >> "$GITHUB_OUTPUT"; fi
+      - name: Schon gebaut?
+        id: done
+        uses: actions/cache/restore@v4
+        with:
+          path: .site-done
+          key: site-${{ steps.sha.outputs.sha }}
+          lookup-only: true
+      - name: Quellstand holen
+        if: steps.done.outputs.cache-hit != 'true' || steps.sha.outputs.immer == '1'
+        run: |
+          T=$(curl -sS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=lexlines-content" | python3 -c "import json,sys;print(json.load(sys.stdin)['value'])")
+          curl -sS -f --max-time 600 -H "X-GitHub-OIDC: $T" "https://app.lexlines.de/api/site.php?zip=1" -o /tmp/src.zip
+          mkdir -p /tmp/unz && cd /tmp/unz && unzip -q /tmp/src.zip && rm /tmp/src.zip
+          mv /tmp/unz/*/ /tmp/src
+          test -f /tmp/src/package.json
+      - name: Medien von der Live-Website ergänzen
+        if: steps.done.outputs.cache-hit != 'true' || steps.sha.outputs.immer == '1'
+        working-directory: /tmp/src
+        run: |
+          n=0
+          grep -rlZ --include='*' '^version https://git-lfs' public/images 2>/dev/null | while IFS= read -r -d '' f; do
+            u="https://www.lexlines.de/${f#public/}"
+            curl -sS -f --max-time 120 -o "$f.tmp" "$(python3 -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1],safe=':/'))" "$u")" && mv "$f.tmp" "$f" || rm -f "$f.tmp"
+          done
+          echo "Platzhalter übrig: $(grep -rl '^version https://git-lfs' public/images 2>/dev/null | wc -l)"
+      - uses: actions/setup-node@v4
+        if: steps.done.outputs.cache-hit != 'true' || steps.sha.outputs.immer == '1'
+        with:
+          node-version: 22
+      - name: Bauen
+        if: steps.done.outputs.cache-hit != 'true' || steps.sha.outputs.immer == '1'
+        working-directory: /tmp/src
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          test -f dist/index.html
+          test -d dist/_img
+      - name: Social-Bilder der Blogbeiträge
+        if: steps.done.outputs.cache-hit != 'true' || steps.sha.outputs.immer == '1'
+        continue-on-error: true
+        working-directory: /tmp/src
+        run: |
+          npm i --no-save playwright@1
+          npx playwright install --with-deps chromium
+          node --experimental-strip-types tools/make-social-images.mjs --out dist/images/blog
+      - uses: actions/checkout@v4
+        if: steps.done.outputs.cache-hit != 'true' || steps.sha.outputs.immer == '1'
+      - name: Hochladen (nur Geändertes)
+        if: steps.done.outputs.cache-hit != 'true' || steps.sha.outputs.immer == '1'
+        run: python3 -u scripts/site/deploy_site.py /tmp/src/dist && mkdir -p .site-done && echo ok > .site-done/ok
+      - name: Stand merken
+        continue-on-error: true
+        if: success() && (steps.done.outputs.cache-hit != 'true' || steps.sha.outputs.immer == '1')
+        uses: actions/cache/save@v4
+        with:
+          path: .site-done
+          key: site-${{ steps.sha.outputs.sha }}
