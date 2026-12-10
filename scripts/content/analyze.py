@@ -227,6 +227,31 @@ def _looks_at_camera(path, t, w, h):
     return False
 
 
+def skin_ratio(path, is_photo, dur=0.0):
+    """Anteil hautfarbener Pixel (YCrCb) über einige Bilder – zeigt, ob ein Mensch/Kopf im Bild ist.
+    Reine Studio-/Raumaufnahmen liegen deutlich darunter."""
+    w, h = 160, 160
+    times = [0.0] if is_photo else [max(0.0, dur * k / 4) for k in (1, 2, 3)]
+    vals = []
+    for t in times:
+        cmd = ["ffmpeg", "-v", "error"] + ([] if is_photo else ["-ss", f"{t:.2f}"]) + ["-i", path, "-frames:v", "1",
+               "-vf", f"scale={w}:{h}", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
+        try:
+            raw = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60).stdout
+        except Exception:  # noqa: BLE001
+            continue
+        if len(raw) < w * h * 3:
+            continue
+        a = np.frombuffer(raw[:w * h * 3], dtype=np.uint8).reshape(h, w, 3).astype(np.int32)
+        r, g, b = a[..., 0], a[..., 1], a[..., 2]
+        y = (77 * r + 150 * g + 29 * b) >> 8
+        cr = 128 + ((128 * r - 107 * g - 21 * b) >> 8)
+        cb = 128 + ((-43 * r - 85 * g + 128 * b) >> 8)
+        m = (cr >= 137) & (cr <= 173) & (cb >= 77) & (cb <= 125) & (y > 90)
+        vals.append(float(m.mean()))
+    return max(vals) if vals else 0.0
+
+
 def analyze(path, is_photo):
     w, h, dur, transfer = _probe(path)
     info = {"kind": "photo" if is_photo else "video", "w": w, "h": h, "duration": dur,

@@ -29,7 +29,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from analyze import analyze, free_region  # noqa: E402
+from analyze import skin_ratio, analyze, free_region  # noqa: E402
 from texts import LABELS, spaced  # noqa: E402
 
 # Fester Claim je Kategorie (immer gleich, Wunsch Alex 08.12.2026)
@@ -457,6 +457,18 @@ def main():
     #  - Text im Bild: Kamera nur im textfreien Bereich; reicht der nicht, Datei weglassen
     #  - Fotos mit Kamerafahrten, dazwischen weiche Videoszenen aus derselben Kategorie
     keep, dropped = [], []
+    # Haarpigmentierung: nur Aufnahmen mit Mensch/Kopf (Arbeit, Ergebnis) – reine Studio-Bilder nie allein
+    if a.category == "haar" and not a.alle:
+        mensch = []
+        for src, info in analysed:
+            sr = skin_ratio(src, info.get("kind") == "photo", float(info.get("duration") or 0))
+            if sr >= 0.06:
+                mensch.append((src, info))
+            else:
+                dropped.append(f"{info['file']} (kein Mensch im Bild, Haut {sr:.2f})")
+        if len(mensch) < 2:
+            sys.exit("Haarpigmentierung: zu wenig Aufnahmen mit Arbeit am Kopf")
+        analysed = mensch
     for src, info in analysed:
         if a.alle:
             keep.append((src, info))
