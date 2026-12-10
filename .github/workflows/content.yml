@@ -28,7 +28,8 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg tesseract-ocr tesseract-ocr-deu opencv-data
-          pip install -q numpy opencv-python-headless
+          pip install -q "numpy<2.3" "opencv-python-headless==4.10.0.84"
+          python3 -c "import cv2; print('opencv', cv2.__version__, cv2.__file__, hasattr(cv2, 'CascadeClassifier'))"
           ffmpeg -version | head -1
       - name: Reels und Stories erstellen
         env:
