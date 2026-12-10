@@ -13,6 +13,7 @@ Ergebnis je Datei (dict):
   usable      False bei schwarz/leer/unscharf/defekt
   text        True, wenn im Bild lesbarer Text steht (kommt nie ins Raster, höchstens einzeln im Vollbild)
 """
+import os
 import json
 import subprocess
 
@@ -207,8 +208,8 @@ def _looks_at_camera(path, t, w, h):
     except Exception:  # noqa: BLE001  (ohne OpenCV: keine Erkennung)
         return False
     if _FACE is None:
-        _FACE = (cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml"),
-                 cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_eye_tree_eyeglasses.xml"))
+        _FACE = (cv2.CascadeClassifier(_cascade("haarcascade_frontalface_default.xml")),
+                 cv2.CascadeClassifier(_cascade("haarcascade_eye_tree_eyeglasses.xml")))
     if _FACE[0].empty() or _FACE[1].empty():
         return False
     fw = 480
@@ -288,10 +289,28 @@ def analyze(path, is_photo):
     return info
 
 
+def _cascade(name):
+    """Haar-Kaskade finden: aus dem opencv-Paket oder aus dem System (apt opencv-data)."""
+    import glob
+    cands = []
+    try:
+        import cv2
+        cands.append(os.path.join(getattr(getattr(cv2, "data", None), "haarcascades", "") or "", name))
+        cands.append(os.path.join(os.path.dirname(cv2.__file__), "data", name))
+    except Exception:  # noqa: BLE001
+        pass
+    cands += glob.glob(f"/usr/share/opencv*/haarcascades/{name}") + glob.glob(f"/usr/share/opencv*/**/{name}", recursive=True)
+    return next((c for c in cands if c and os.path.isfile(c)), cands[0] if cands else name)
+
+
 def camera_check_ready():
     """Für das Protokoll: ist die Blick-in-die-Kamera-Erkennung verfügbar?"""
     try:
         import cv2
-        return not cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml").empty()
-    except Exception:  # noqa: BLE001
+        ok = not cv2.CascadeClassifier(_cascade("haarcascade_frontalface_default.xml")).empty()
+        if not ok:
+            print("  Kamera-Erkennung: Kaskade nicht gefunden unter", _cascade("haarcascade_frontalface_default.xml"))
+        return ok
+    except Exception as e:  # noqa: BLE001
+        print("  Kamera-Erkennung: opencv nicht nutzbar –", e)
         return False
