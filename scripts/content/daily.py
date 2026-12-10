@@ -71,7 +71,12 @@ def list_media(areas):
     data = json.loads(api_request(url))
     PAIRS[areas] = [p for p in data.get("pairs") or [] if int(p.get("used") or 0) < 9999]
     SERIES[areas] = data.get("series") or []
-    return [m for m in data["items"] if int(m.get("used") or 0) < 9999]  # gesperrte Dateien nie schneiden
+    # gesperrte Dateien nie schneiden; Vorher/Nachher- und Buchstaben-Gruppen (IMG_1234a/b) nie einzeln –
+    # die kommen nur gemeinsam im Vorher/Nachher-Reel (ba_content)
+    items = [m for m in data["items"] if int(m.get("used") or 0) < 9999]
+    alone = [m for m in items if not int(m.get("paired") or 0)]
+    print(f"{areas}: {len(items) - len(alone)} Dateien gehören zu Vorher/Nachher-Paaren – nur gemeinsam verwendet")
+    return alone
 
 
 def ba_content(key, label, areas, today, rng):
