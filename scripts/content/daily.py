@@ -118,17 +118,32 @@ def download(media_id, dst):
         f.write(api_request(f"{API}?get={media_id}"))
 
 
-def multipart(fields, file_path, file_field, file_name):
+def multipart(fields, file_path, file_field, file_name, extra=None):
+    """extra: weitere Dateien als {Feldname: Pfad} (z. B. das Vorschaubild)."""
     boundary = uuid.uuid4().hex
     body = bytearray()
     for k, v in fields.items():
         body += f"--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n".encode()
-    with open(file_path, "rb") as f:
-        data = f.read()
-    body += (f"--{boundary}\r\nContent-Disposition: form-data; name=\"{file_field}\"; filename=\"{file_name}\"\r\n"
-             f"Content-Type: application/octet-stream\r\n\r\n").encode()
-    body += data + f"\r\n--{boundary}--\r\n".encode()
+    for field, path, name in [(file_field, file_path, file_name)] + [(k, v, os.path.basename(v)) for k, v in (extra or {}).items()]:
+        with open(path, "rb") as f:
+            data = f.read()
+        body += (f"--{boundary}\r\nContent-Disposition: form-data; name=\"{field}\"; filename=\"{name}\"\r\n"
+                 f"Content-Type: application/octet-stream\r\n\r\n").encode()
+        body += data + b"\r\n"
+    body += f"--{boundary}--\r\n".encode()
     return bytes(body), boundary
+
+
+def poster(video_path):
+    """Standbild aus dem Video als Vorschau (das iPhone zeigt Videos ohne Vorschaubild nur schwarz)."""
+    out = video_path.rsplit(".", 1)[0] + "_t.jpg"
+    try:
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", "1.2", "-i", video_path, "-frames:v", "1",
+                        "-vf", "scale=-2:960", "-q:v", "4", out], check=True, timeout=60)
+        return out if os.path.getsize(out) > 1000 else None
+    except Exception as e:
+        print("Vorschaubild fehlgeschlagen:", e)
+        return None
 
 
 PREVIEW = os.environ.get("PREVIEW") == "1"
@@ -149,7 +164,8 @@ def ingest(file_path, area, kind, day, media_ids, caption="", ref=""):
     name = os.path.basename(file_path)
     body, boundary = multipart({"area": area, "kind": kind, "day": day, "media_ids": ",".join(map(str, media_ids)),
                                 "caption": caption, "ref": ref},
-                               file_path, "c", name)
+                               file_path, "c", name,
+                               extra={"t": t} if file_path.endswith(".mp4") and (t := poster(file_path)) else None)
     headers = {"Content-Type": f"multipart/form-data; boundary={boundary}"}
     res = json.loads(api_request(f"{API}?ingest=1", data=body, headers=headers))
     print("abgelegt:", kind, area, res.get("id"))
