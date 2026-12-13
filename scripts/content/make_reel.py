@@ -300,7 +300,8 @@ def end_card(dst, category, tmp):
 def join(parts, lengths, transitions, out, xf=XF):
     if len(parts) == 1:
         run(["ffmpeg", "-y", "-i", parts[0], "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-map", "0:v", "-map", "1:a",
-             "-c:v", "copy", "-c:a", "aac", "-b:a", "64k", "-shortest", "-movflags", "+faststart", out])
+             "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-maxrate", "10M", "-bufsize", "20M", "-pix_fmt", "yuv420p",
+             "-c:a", "aac", "-b:a", "64k", "-shortest", "-movflags", "+faststart", out])
         return
     inputs, fc, prev, offset = [], [], "[0:v]", 0.0
     for p in parts:
@@ -311,8 +312,8 @@ def join(parts, lengths, transitions, out, xf=XF):
         prev = f"[x{i}]"
     # stille Tonspur: Instagram nimmt Reels mit Audiospur zuverlässiger an (Musik kommt in Instagram dazu)
     run(["ffmpeg", "-y", *inputs, "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-filter_complex", ";".join(fc),
-         "-map", prev, "-map", f"{len(parts)}:a", "-shortest", "-c:v", "libx264", "-preset", "medium", "-crf", "19",
-         "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart", out], timeout=600)
+         "-map", prev, "-map", f"{len(parts)}:a", "-shortest", "-c:v", "libx264", "-preset", "medium", "-crf", "20",
+         "-maxrate", "10M", "-bufsize", "20M", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart", out], timeout=600)
 
 
 BA_V, BA_N, BA_XF = 2.8, 3.8, 0.8   # Vorher-Szene, Nachher-Szene, Wisch-Übergang
