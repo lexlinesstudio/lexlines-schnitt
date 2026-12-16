@@ -176,6 +176,37 @@ def run(cmd):
     subprocess.run(cmd, check=True)
 
 
+def run_reel(cmd):
+    """make_reel starten, Ausgabe durchreichen und die IDs der wirklich verwendeten Dateien zurückgeben."""
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    sys.stdout.write(res.stdout)
+    sys.stderr.write(res.stderr)
+    if res.returncode != 0:
+        raise subprocess.CalledProcessError(res.returncode, cmd)
+    ids = []
+    for ln in res.stdout.splitlines():
+        if ln.startswith("verwendet:"):
+            for name in ln.split(":", 1)[1].split(","):
+                name = name.strip()
+                if name.startswith("m") and name[1:].split(".")[0].isdigit():
+                    ids.append(int(name[1:].split(".")[0]))
+    return ids
+
+
+REST_DAYS = (28, 14, 7)   # so lange bleibt ein gezeigtes Bild gesperrt (kürzer nur, wenn sonst zu wenig Material da ist)
+
+
+def rested(items, need, today):
+    """Nur Material, das länger nicht gezeigt wurde. Reicht es nicht, wird die Sperre schrittweise verkürzt."""
+    t = datetime.date.fromisoformat(today)
+    for days in REST_DAYS:
+        cut = (t - datetime.timedelta(days=days)).isoformat()
+        pool = [m for m in items if not m.get("last_used") or str(m["last_used"])[:10] < cut]
+        if len(pool) >= need:
+            return pool, days
+    return items, 0
+
+
 def pick(items, n, rng):
     """Zuerst nie verwendete Dateien, dann die am seltensten verwendeten – innerhalb einer Stufe zufällig."""
     by_use = {}
@@ -193,7 +224,8 @@ def pick(items, n, rng):
 
 def feed_image(key, label, areas, items, today, rng):
     """Ein Feed-Bild (4:5) je Kategorie und Tag: bestes textfreies Foto, am seltensten verwendet."""
-    photos = pick([m for m in items if str(m["mime"]).startswith("image")], 6, rng)
+    imgs, _d = rested([m for m in items if str(m["mime"]).startswith("image")], 6, today)
+    photos = pick(imgs, 6, rng)
     if not photos:
         return
     with tempfile.TemporaryDirectory() as tmp:
@@ -327,15 +359,18 @@ def main():
         if key == "haar":
             haar_content(today, day_no)
             continue
-        items = list_media(areas)
+        all_items = list_media(areas)
+        items, rest_days = rested(all_items, SHOW_N * 4, today)
+        print(f"{label}: {len(items)} von {len(all_items)} Dateien frei"
+              + (f" (seit mindestens {rest_days} Tagen nicht gezeigt)" if rest_days else " (Sperre aufgehoben – zu wenig Material)"))
         if len(items) < 2:
             print(f"{label}: zu wenig Material ({len(items)}), übersprungen")
             continue
         taken = set()
         anzahl = max(1, min(20, int(_ANZ))) if _ANZ else QUOTA[key]
         for v in range(anzahl):
-            # Format: Foto-Show im Vollbild (Kamerafahrten); Videos nur als Ergänzung, ebenfalls Vollbild
-            style = "show"
+            # Format wechselt: meist Foto-Show im Vollbild (Kamerafahrten), jeder dritte Reel als Raster-Schnitt
+            style = "grid" if (day_no + v) % 3 == 2 else "show"
             want = SHOW_N if style == "show" else GRID_N
             pool = [m for m in items if m["id"] not in taken]
             if v > 0 and len(pool) < want:
@@ -370,9 +405,14 @@ def main():
                 keep_order = True
                 chosen = reel_items + chosen[: max(0, 8 - len(reel_items))]   # Story-Kandidaten auffüllen
                 print(f"{label}: Serie aus {len(ser['ids'])} Dateien (IDs {ser['ids'][0]}–{ser['ids'][-1]})")
-            # Story: mehrere Kandidaten (Videos zuerst) – make_reel nimmt den ersten sauberen ohne Text/Collage
-            story_items = (list(reversed(chosen)))[:8]
-            taken |= {m["id"] for m in chosen}
+            # Story: eigene Kandidaten, die nicht im Reel vorkommen (Videos zuerst) – make_reel nimmt den ersten sauberen
+            reel_ids = {m["id"] for m in reel_items}
+            story_pool = [m for m in pool if m["id"] not in reel_ids and m["id"] not in taken]
+            story_items = pick([m for m in story_pool if str(m["mime"]).startswith("video")], 4, rng) \
+                + pick([m for m in story_pool if str(m["mime"]).startswith("image")], 4, rng)
+            if not story_items:
+                story_items = (list(reversed(chosen)))[:8]
+            taken |= {m["id"] for m in chosen} | {m["id"] for m in story_items}
             counter = day_no * (PER_RUN + 1) * 4 + v * (PER_RUN + 1)
             with tempfile.TemporaryDirectory() as tmp:
                 paths = {}
@@ -383,19 +423,20 @@ def main():
                     paths[m["id"]] = dst
                 reel = os.path.join(tmp, f"{key}_reel_{today}_{v + 1}.mp4")
                 try:
-                    run([sys.executable, os.path.join(HERE, "make_reel.py"), "--category", key, "--counter", str(counter),
-                         "--style", style, "--max", str(want), *(["--keep-order", "--min", "3"] if keep_order else []),
-                         "--out", reel, *[paths[m["id"]] for m in reel_items]])
+                    used_ids = run_reel([sys.executable, os.path.join(HERE, "make_reel.py"), "--category", key, "--counter", str(counter),
+                                         "--style", style, "--max", str(want), *(["--keep-order", "--min", "3"] if keep_order else []),
+                                         "--out", reel, *[paths[m["id"]] for m in reel_items]])
                 except subprocess.CalledProcessError:
                     print(f"{label}: Reel {v + 1} nicht möglich (zu wenig brauchbares Material)")
                     continue
-                ingest(reel, areas.split(",")[0], "reel", today, [m["id"] for m in reel_items])
+                ingest(reel, areas.split(",")[0], "reel", today, used_ids or [m["id"] for m in reel_items])
                 if v < 2:
                     story = os.path.join(tmp, f"{key}_story_{today}_{v + 1}.mp4")
                     try:
-                        run([sys.executable, os.path.join(HERE, "make_reel.py"), "--category", key,
-                             "--counter", str(counter + PER_RUN), "--story", "--out", story, *[paths[m["id"]] for m in story_items]])
-                        ingest(story, areas.split(",")[0], "story", today, [])
+                        story_ids = run_reel([sys.executable, os.path.join(HERE, "make_reel.py"), "--category", key,
+                                              "--counter", str(counter + PER_RUN), "--story", "--out", story,
+                                              *[paths[m["id"]] for m in story_items]])
+                        ingest(story, areas.split(",")[0], "story", today, story_ids)
                     except subprocess.CalledProcessError:
                         pass
                 print(f"{label}: Reel {v + 1} ({style}) erstellt")

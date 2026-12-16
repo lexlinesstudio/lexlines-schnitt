@@ -526,7 +526,7 @@ def main():
     claim = (spaced(CLAIM[a.category][0]), CLAIM[a.category][1])
     clock_card = rng.randrange(len(analysed)) if rng.random() < 0.5 else -1
     with tempfile.TemporaryDirectory() as tmp:
-        parts, lengths, kinds = [], [], []
+        parts, lengths, kinds, used_files = [], [], [], []
         shown = False
         for i, (src, info) in enumerate(analysed):
             dst = os.path.join(tmp, f"k{i:02d}.mp4")
@@ -553,8 +553,11 @@ def main():
             parts.append(dst)
             lengths.append(L)
             kinds.append(info["kind"])
+            used_files.append(os.path.basename(src))
         if not parts:
             sys.exit("kein Schnitt möglich")
+        # genau die verwendeten Dateien melden – nur die zählen als „schon gezeigt“
+        print("verwendet:", ",".join(used_files))
         if not a.story:
             end = os.path.join(tmp, "end.mp4")
             end_card(end, a.category, tmp)
