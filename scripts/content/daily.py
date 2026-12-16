@@ -134,11 +134,11 @@ def multipart(fields, file_path, file_field, file_name, extra=None):
     return bytes(body), boundary
 
 
-def poster(video_path):
+def poster(video_path, at=1.2):
     """Standbild aus dem Video als Vorschau (das iPhone zeigt Videos ohne Vorschaubild nur schwarz)."""
     out = video_path.rsplit(".", 1)[0] + "_t.jpg"
     try:
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", "1.2", "-i", video_path, "-frames:v", "1",
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", str(at), "-i", video_path, "-frames:v", "1",
                         "-vf", "scale=-2:960", "-q:v", "4", out], check=True, timeout=60)
         return out if os.path.getsize(out) > 1000 else None
     except Exception as e:
@@ -154,7 +154,7 @@ BLOG_JSON = "https://lexlines.de/blog-share.json"
 TOPIC_AREA = {"tattoo": "tattoo", "hair": "haar", "haar": "haar", "pmu": "pmu"}
 
 
-def ingest(file_path, area, kind, day, media_ids, caption="", ref=""):
+def ingest(file_path, area, kind, day, media_ids, caption="", ref="", poster_at=1.2):
     import shutil
     os.makedirs("vorschau", exist_ok=True)       # Kopie für die Standbild-Kontrolle
     shutil.copy(file_path, os.path.join("vorschau", os.path.basename(file_path)))
@@ -165,7 +165,7 @@ def ingest(file_path, area, kind, day, media_ids, caption="", ref=""):
     body, boundary = multipart({"area": area, "kind": kind, "day": day, "media_ids": ",".join(map(str, media_ids)),
                                 "caption": caption, "ref": ref},
                                file_path, "c", name,
-                               extra={"t": t} if file_path.endswith(".mp4") and (t := poster(file_path)) else None)
+                               extra={"t": t} if file_path.endswith(".mp4") and (t := poster(file_path, poster_at)) else None)
     headers = {"Content-Type": f"multipart/form-data; boundary={boundary}"}
     res = json.loads(api_request(f"{API}?ingest=1", data=body, headers=headers))
     print("abgelegt:", kind, area, res.get("id"))
@@ -225,6 +225,8 @@ def blog_reels(today):
         return
     for p in posts:
         if p["slug"] in done:
+            continue
+        if TOPIC_AREA.get(p["topic"]) == "haar":   # Haarpigmentierung: Info-Reels statt Blog-Standbild (haar_reels.py)
             continue
         with tempfile.TemporaryDirectory() as tmp:
             img = os.path.join(tmp, "s.jpg")
@@ -290,7 +292,26 @@ def wunsch_reels(today):
                         headers={"Content-Type": "application/x-www-form-urlencoded"})
             print(f"Wunsch-Reel {r['id']}: " + ("fertig" if status == 1 else note))
 
+def haar_content(today, day_no):
+    """Haarpigmentierung: nur geprüfte Vorher/Nachher-Paare und Info-Reels (haar_reels.py).
+    Klappt etwas nicht, gibt es an dem Tag lieber nichts als einen Mix aus unpassenden Fotos."""
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            run([sys.executable, os.path.join(HERE, "haar_reels.py"), "--day", str(day_no), "--out-dir", tmp])
+        except subprocess.CalledProcessError:
+            print("Haarpigmentierung: heute kein Reel (Fehler beim Erstellen)")
+            return False
+        for kind, ext in (("reel", "mp4"), ("story", "mp4"), ("bild", "jpg")):
+            out = os.path.join(tmp, f"haar_{kind}_{today}.{ext}")
+            os.rename(os.path.join(tmp, f"{kind}.{ext}"), out)
+            ingest(out, "haar", kind, today, [], caption="", poster_at=3.2)   # Vorschau: Nachher ist aufgedeckt
+    return True
+
+
 def main():
+    if os.environ.get("NUR_HAAR") == "1":
+        d = datetime.datetime.now(ZoneInfo("Europe/Berlin")).date()
+        sys.exit(0 if haar_content(d.isoformat(), (d - datetime.date(2026, 1, 1)).days) else 1)
     import analyze
     print("Blick-in-die-Kamera-Erkennung:", "aktiv" if analyze.camera_check_ready() else "nicht verfügbar")
     now = datetime.datetime.now(ZoneInfo("Europe/Berlin")).date()
@@ -303,6 +324,9 @@ def main():
     run_start = datetime.datetime.now(ZoneInfo("Europe/Berlin")).strftime("%Y-%m-%d %H:%M:%S")
     blog_reels(today)  # zuerst: schnell und unabhängig vom Material
     for key, (label, areas, _titles) in CATEGORIES.items():
+        if key == "haar":
+            haar_content(today, day_no)
+            continue
         items = list_media(areas)
         if len(items) < 2:
             print(f"{label}: zu wenig Material ({len(items)}), übersprungen")
