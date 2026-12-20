@@ -148,6 +148,10 @@ def poster(video_path, at=1.2):
 
 PREVIEW = os.environ.get("PREVIEW") == "1"
 # Täglicher Vorrat je Kategorie (Reels; je Reel bis zu 2 Stories; dazu 1 Feed-Bild). Manuell überschreibbar mit ANZAHL.
+# Bereiche, für die automatisch NICHTS erstellt wird (Reels, Stories, Bilder, Blog-Reels).
+# Alex 20.12.2026: nur noch Tattoo und Permanent Make-up. Wieder aktivieren: Eintrag entfernen.
+PAUSIERT = {"haar"}
+
 QUOTA = {"tattoo": 2, "haar": 1, "pmu": 1}
 _ANZ = os.environ.get("ANZAHL") or ""
 BLOG_JSON = "https://lexlines.de/blog-share.json"
@@ -258,7 +262,7 @@ def blog_reels(today):
     for p in posts:
         if p["slug"] in done:
             continue
-        if TOPIC_AREA.get(p["topic"]) == "haar":   # Haarpigmentierung: Info-Reels statt Blog-Standbild (haar_reels.py)
+        if TOPIC_AREA.get(p["topic"]) in PAUSIERT or TOPIC_AREA.get(p["topic"]) == "haar":   # Haarpigmentierung: Info-Reels statt Blog-Standbild (haar_reels.py)
             continue
         with tempfile.TemporaryDirectory() as tmp:
             img = os.path.join(tmp, "s.jpg")
@@ -342,6 +346,9 @@ def haar_content(today, day_no):
 
 def main():
     if os.environ.get("NUR_HAAR") == "1":
+        if "haar" in PAUSIERT:
+            print("Haarpigmentierung pausiert (Vorgabe Alex 20.12.2026) – nichts erstellt")
+            sys.exit(0)
         d = datetime.datetime.now(ZoneInfo("Europe/Berlin")).date()
         sys.exit(0 if haar_content(d.isoformat(), (d - datetime.date(2026, 1, 1)).days) else 1)
     import analyze
@@ -356,6 +363,9 @@ def main():
     run_start = datetime.datetime.now(ZoneInfo("Europe/Berlin")).strftime("%Y-%m-%d %H:%M:%S")
     blog_reels(today)  # zuerst: schnell und unabhängig vom Material
     for key, (label, areas, _titles) in CATEGORIES.items():
+        if key in PAUSIERT:
+            print(f"{label}: pausiert (Vorgabe Alex 20.12.2026) – keine Reels, Stories oder Bilder")
+            continue
         if key == "haar":
             haar_content(today, day_no)
             continue
