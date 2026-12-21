@@ -172,20 +172,24 @@ TONE = ("zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:d
         "zscale=t=bt709:m=bt709:r=tv,format=yuv420p,")
 
 
-def clip(src, start, dur, dst, is_image, k, fx=0.5, fy=0.5, hdr=False):
+def clip(src, start, dur, dst, is_image, k, fx=0.5, fy=0.5, hdr=False, borders=(0, 0, 0, 0)):
     """Szene auf 1080×1920 füllen (Ausschnitt am Bildschwerpunkt), einheitliche Farbe, leichte Kamerabewegung."""
     frames = int(round(dur * FPS))
     zin = k % 2 == 0
     tone = TONE if hdr else ""
     cx, cy = f"(iw-ow)*{fx:.3f}", f"(ih-oh)*{fy:.3f}"
+    t_, b_, l_, r_ = [min(0.3, max(0.0, float(x))) for x in borders]
+    # schwarze Ränder (z. B. gepostete Bilder mit Balken) vorher wegschneiden
+    pre = (f"crop=trunc(iw*{1 - l_ - r_:.3f}/2)*2:trunc(ih*{1 - t_ - b_:.3f}/2)*2:iw*{l_:.3f}:ih*{t_:.3f},"
+           if (t_ + b_ + l_ + r_) > 0.005 else "")
     if is_image:
         z = f"1+0.06*on/{frames}" if zin else f"1.06-0.06*on/{frames}"
-        vf = (f"scale={W * 2}:{H * 2}:force_original_aspect_ratio=increase,crop={W * 2}:{H * 2}:{cx}:{cy},"
+        vf = (f"{pre}scale={W * 2}:{H * 2}:force_original_aspect_ratio=increase,crop={W * 2}:{H * 2}:{cx}:{cy},"
               f"zoompan=z='{z}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s={W}x{H}:fps={FPS},{GRADE},format=yuv420p")
         cmd = ["ffmpeg", "-y", "-loop", "1", "-i", src, "-vf", vf, "-frames:v", str(frames)]
     else:
         zz = f"(1+0.05*t/{dur})" if zin else f"(1.05-0.05*t/{dur})"
-        vf = (f"{tone}fps={FPS},scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}:{cx}:{cy},"
+        vf = (f"{tone}{pre}fps={FPS},scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}:{cx}:{cy},"
               f"scale=w='trunc({W}*{zz}/2)*2':h='trunc({H}*{zz}/2)*2':eval=frame,crop={W}:{H},{GRADE},format=yuv420p")
         cmd = ["ffmpeg", "-y", "-ss", f"{start:.2f}", "-i", src, "-vf", vf, "-frames:v", str(frames)]
     run(cmd + ["-an", "-c:v", "libx264", "-preset", "medium", "-crf", "16", dst])
@@ -238,19 +242,19 @@ def gold_line(path, w=W, h=H, dy=0):
 def overlays(version):
     """(start, ende, tafel) – alles auf Schlägen."""
     U = lambda s: s.upper()  # noqa: E731
-    intro = [(0.5, 3.75, [("LEX LINES", SERIF, 96, "white", 18, -20), (U("Tattoo"), LATO, 34, "gold", 14, 70)])]
-    end = [(16.5, 20.0, [("LEX LINES", SERIF, 92, "white", 18, -110), (U("Tattoo"), LATO, 32, "gold", 14, 20),
-                         ("Kornwestheim · zwischen Stuttgart und Ludwigsburg", LATO, 30, "soft", 1, 380)])]
+    intro = [(0.5, 3.75, [("LEX LINES", SERIF, 96, "white", 18, -20), (U("Tattoo"), MONT, 36, "gold", 14, 75)])]
+    end = [(16.5, 20.0, [("LEX LINES", SERIF, 92, "white", 18, -110), (U("Tattoo"), MONT, 34, "gold", 14, 20),
+                         ("Kornwestheim · zwischen Stuttgart und Ludwigsburg", MONT, 32, "soft", 1, 380)])]
     if version == "gewinnspiel":
         main = [
             (4.0, 6.0, [(U("Tattoo-Gewinnspiel"), MONT_B, 62, "white", 8, 0)]),
             (6.0, 8.0, [(U("Hauptgewinn"), MONT, 38, "gold", 10, -75), ("700 €", MONT_B, 150, "white", 4, 40)]),
             (8.0, 10.0, [(U("Dazu"), MONT, 38, "gold", 10, -75), ("3 × 250 €", MONT_B, 130, "white", 4, 40)]),
             (10.0, 12.0, [(U("Für jede Teilnahme"), MONT, 38, "gold", 10, -75), ("20 %", MONT_B, 150, "white", 4, 40),
-                          ("auf deinen nächsten Tattoo-Termin", MONT, 38, "white", 1, 160)]),
-            (12.0, 16.0, [("1  Folge @lexlinestattoos", MONT, 44, "white", 1, -90),
-                          ("2  Markiere 3 Freunde", MONT, 44, "white", 1, 0),
-                          ("3  Trag dich ein", MONT, 44, "white", 1, 90)]),
+                          ("auf deinen nächsten Tattoo-Termin", MONT, 42, "white", 1, 160)]),
+            (12.0, 16.0, [("1  Folge @lexlinestattoos", MONT, 54, "white", 1, -100),
+                          ("2  Markiere 3 Freunde", MONT, 54, "white", 1, 0),
+                          ("3  Trag dich ein", MONT, 54, "white", 1, 100)]),
         ]
         end[0][2].insert(2, (U("Jetzt teilnehmen"), MONT_B, 44, "white", 6, 150))
     else:
@@ -308,7 +312,7 @@ def build(sources, outdir):
             info = srcdef[3] if len(srcdef) > 3 else {}
             fx, fy = info.get("focus", (0.5, 0.5))
             p = os.path.join(tmp, f"c{k:02d}.mp4")
-            clip(src, start, dur, p, img, k, fx, fy, info.get("hdr", False))
+            clip(src, start, dur, p, img, k, fx, fy, info.get("hdr", False), info.get("borders", (0, 0, 0, 0)))
             parts.append(p)
         e = os.path.join(tmp, "end.mp4")
         end_card(e)
@@ -352,23 +356,15 @@ def auto_pick(daily, dl):
     good_v.sort(key=lambda x: -x[0])
     good_i.sort(key=lambda x: -x[0])
     print(f"brauchbar: {len(good_v)} Videos, {len(good_i)} Fotos")
-    # Szenenliste: Videos mit bis zu 2 Momenten, je Datei höchstens 2 Szenen
-    scenes = []
-    for sc, mid, p, info in good_v[:10]:
-        for t in info["moments"][:2]:
-            scenes.append((sc, mid, p, float(t), False, info))
-    photos = [(sc, mid, p, 0.0, True, info) for sc, mid, p, info in good_i[:6]]
-    # Reihenfolge: stärkste Videos ins Intro und den Aufruf, Fotos im Hauptteil verteilt, keine Datei zweimal hintereinander
-    pool = scenes[:]
+    # Jede Datei nur einmal: 9 Videos (bester Moment) + 3 Fotos
+    scenes = [(sc, mid, p, float(info["moments"][0]), False, info) for sc, mid, p, info in good_v[:9]]
+    photos = [(sc, mid, p, 0.0, True, info) for sc, mid, p, info in good_i[:max(3, 12 - len(scenes))]]
+    # stärkste Videos ins Intro (0, 1) und auf den Drop (2), Fotos im Hauptteil verteilt
     order = []
-    want_photo = {5, 8, 10} if photos else set()
+    want_photo = {5, 8, 10}
     for slot in range(len(SLOTS)):
-        src = photos if (slot in want_photo and photos) else pool
-        if not src:
-            src = pool or photos
-        pick = next((x for x in src if not order or x[1] != order[-1][1]), src[0])
-        src.remove(pick)
-        order.append(pick)
+        src = photos if (slot in want_photo and photos) or not scenes else scenes
+        order.append(src.pop(0))
     for o in order:
         print("Szene:", o[1], "Foto" if o[4] else f"ab {o[3]:.1f}s", f"Qualität {o[0]:.2f}")
     return [(p, t, img, info) for _sc, _mid, p, t, img, info in order], [o[1] for o in order]
