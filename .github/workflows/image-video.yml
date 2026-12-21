@@ -1,29 +1,25 @@
 name: Lex Lines – Image-Video Tattoo (Anzeige)
-# Nur von Hand: sichten (Übersichtsbögen) oder schneiden (Video aus ausgewählten Dateien).
-# Ergebnis nur als Artefakt (1 Tag), nichts wird veröffentlicht oder in der Mediathek verändert.
+# Nur von Hand. Schneidet aus den neuesten Tattoo-Dateien der Mediathek ein beat-genaues Anzeigen-Video
+# (Gewinnspiel + Retargeting, je 9:16 und 4:5) und legt es als Entwurf in „Content heute“ ab.
+# Nichts wird veröffentlicht.
 on:
   workflow_dispatch:
     inputs:
-      modus:
-        description: 'sichten | schneiden'
-        type: choice
-        options: [sichten, schneiden]
-        default: sichten
-      bereich:
-        description: 'Mediathek-Bereich'
-        type: string
-        default: 'tattoo'
       plan:
-        description: 'schneiden: Name der Plan-Datei in scripts/content/plans'
+        description: 'Optional: Plan-Datei in scripts/content/plans (leer = automatische Auswahl)'
         type: string
         default: ''
+      ablegen:
+        description: 'Ergebnis in Content heute ablegen'
+        type: boolean
+        default: true
 permissions:
   contents: read
   id-token: write   # Anmeldung am Lex-Lines-Server ohne Passwort (OIDC)
 jobs:
   video:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -33,16 +29,12 @@ jobs:
         run: |
           sudo rm -f /etc/apt/sources.list.d/microsoft* || true
           sudo apt-get update -qq || true
-          sudo apt-get install -y -qq ffmpeg
+          sudo apt-get install -y -qq ffmpeg tesseract-ocr tesseract-ocr-deu opencv-data
           pip install -q "numpy<2.3" "opencv-python-headless==4.10.0.84" pillow
-      - name: Arbeiten
+          ffmpeg -hide_banner -filters 2>/dev/null | grep -q zscale && echo "zscale ok"
+      - name: Schneiden
         env:
-          MODUS: ${{ inputs.modus }}
-          BEREICH: ${{ inputs.bereich }}
+          MODUS: schneiden
           PLAN: ${{ inputs.plan }}
+          ABLEGEN: ${{ inputs.ablegen && '1' || '' }}
         run: python3 -u scripts/content/image_video.py
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ergebnis
-          path: out/
-          retention-days: 1
