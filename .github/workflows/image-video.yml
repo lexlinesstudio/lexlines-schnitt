@@ -9,6 +9,10 @@ on:
         description: 'Optional: Plan-Datei in scripts/content/plans (leer = automatische Auswahl)'
         type: string
         default: ''
+      ohne:
+        description: 'Diese Mediathek-Nummern nicht verwenden (z. B. 2244,1583)'
+        type: string
+        default: ''
       ablegen:
         description: 'Ergebnis in Content heute ablegen'
         type: boolean
@@ -36,5 +40,6 @@ jobs:
         env:
           MODUS: schneiden
           PLAN: ${{ inputs.plan }}
+          OHNE: ${{ inputs.ohne }}
           ABLEGEN: ${{ inputs.ablegen && '1' || '' }}
         run: python3 -u scripts/content/image_video.py

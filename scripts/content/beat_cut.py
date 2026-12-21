@@ -244,7 +244,7 @@ def overlays(version):
     U = lambda s: s.upper()  # noqa: E731
     intro = [(0.5, 3.75, [("LEX LINES", SERIF, 96, "white", 18, -20), (U("Tattoo"), MONT, 36, "gold", 14, 75)])]
     end = [(16.5, 20.0, [("LEX LINES", SERIF, 92, "white", 18, -110), (U("Tattoo"), MONT, 34, "gold", 14, 20),
-                         ("Kornwestheim · zwischen Stuttgart und Ludwigsburg", MONT, 32, "soft", 1, 380)])]
+                         ("Kornwestheim · zwischen Stuttgart und Ludwigsburg", MONT, 27, "soft", 1, 380)])]
     if version == "gewinnspiel":
         main = [
             (4.0, 6.0, [(U("Tattoo-Gewinnspiel"), MONT_B, 62, "white", 8, 0)]),
@@ -333,7 +333,8 @@ def auto_pick(daily, dl):
     """Ohne Plan: neueste Tattoo-Dateien analysieren und die 12 stärksten Szenen wählen.
     Videos bevorzugt (Studio-Momente), Fotos ergänzen. Keine Collagen, kein Text im Bild, keine Vorher/Nachher-Teile."""
     from analyze import analyze
-    items = daily.list_media("tattoo")          # ohne gesperrte und ohne Vorher/Nachher-Paare
+    skip = {int(x) for x in os.environ.get("OHNE", "").replace(" ", "").split(",") if x}
+    items = [m for m in daily.list_media("tattoo") if int(m["id"]) not in skip]   # ohne gesperrte, Paare und ausgeschlossene
     for m in items:
         m["id"] = int(m["id"])
     items.sort(key=lambda m: -m["id"])
