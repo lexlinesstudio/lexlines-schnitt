@@ -1,0 +1,48 @@
+name: Lex Lines – Image-Video Tattoo (Anzeige)
+# Nur von Hand: sichten (Übersichtsbögen) oder schneiden (Video aus ausgewählten Dateien).
+# Ergebnis nur als Artefakt (1 Tag), nichts wird veröffentlicht oder in der Mediathek verändert.
+on:
+  workflow_dispatch:
+    inputs:
+      modus:
+        description: 'sichten | schneiden'
+        type: choice
+        options: [sichten, schneiden]
+        default: sichten
+      bereich:
+        description: 'Mediathek-Bereich'
+        type: string
+        default: 'tattoo'
+      plan:
+        description: 'schneiden: Name der Plan-Datei in scripts/content/plans'
+        type: string
+        default: ''
+permissions:
+  contents: read
+  id-token: write   # Anmeldung am Lex-Lines-Server ohne Passwort (OIDC)
+jobs:
+  video:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Werkzeuge
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft* || true
+          sudo apt-get update -qq || true
+          sudo apt-get install -y -qq ffmpeg
+          pip install -q "numpy<2.3" "opencv-python-headless==4.10.0.84" pillow
+      - name: Arbeiten
+        env:
+          MODUS: ${{ inputs.modus }}
+          BEREICH: ${{ inputs.bereich }}
+          PLAN: ${{ inputs.plan }}
+        run: python3 -u scripts/content/image_video.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ergebnis
+          path: out/
+          retention-days: 1
