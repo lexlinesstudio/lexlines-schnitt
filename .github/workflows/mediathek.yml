@@ -27,7 +27,8 @@ jobs:
           python-version: '3.12'
       - name: Werkzeuge
         run: |
-          sudo apt-get update -qq
+          sudo rm -f /etc/apt/sources.list.d/microsoft* || true
+          sudo apt-get update -qq || true
           sudo apt-get install -y -qq ffmpeg tesseract-ocr tesseract-ocr-deu
           pip install -q numpy opencv-python-headless
       - name: Fingerabdrücke aus früheren Läufen
