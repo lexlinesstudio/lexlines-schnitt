@@ -1,7 +1,7 @@
 name: Lex Lines – täglicher Schnitt (Content heute)
 on:
-  schedule:
-    - cron: '30 4 * * *'   # täglich 05:30 Berlin (öffentliches Repo: Minuten kostenlos)
+  # Kein täglicher Lauf mehr (Alex 23.12.2026): Reels/Stories nur noch aus selbst ausgewählten
+  # Dateien in der Mediathek (wunsch-reels.yml). Hier nur noch Start per Hand.
   workflow_dispatch:
     inputs:
       vorschau:

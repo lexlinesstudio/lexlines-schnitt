@@ -500,7 +500,8 @@ def main():
         print("gewählt:", os.path.basename(photos[0][0]))
         print("fertig:", a.out)
         return
-    if a.style == "grid" or a.story:
+    serie = a.story and a.keep_order   # Story aus Alex' Auswahl: alle Dateien in seiner Reihenfolge
+    if a.style == "grid" or (a.story and not serie):
         analysed = [x for x in keep if not x[1].get("region")]
     elif a.keep_order:
         analysed = keep[: a.max]
@@ -517,7 +518,7 @@ def main():
             else:
                 mixed.append(videos.pop(0))
         analysed = mixed
-    analysed = analysed[: (1 if a.story else a.max)]
+    analysed = analysed[: (1 if a.story and not serie else a.max)]
     if not analysed or (not a.story and len(analysed) < a.min):
         sys.exit("zu wenig saubere Motive (mindestens 4 ohne Text im Bild)")
     for k, (_s, info) in enumerate(analysed):
@@ -532,7 +533,7 @@ def main():
             dst = os.path.join(tmp, f"k{i:02d}.mp4")
             try:
                 if a.story or a.style == "show":
-                    if a.story:
+                    if a.story and not serie:
                         L = STORY if info["kind"] == "photo" else min(STORY, max(2.2, info["duration"]))
                     else:
                         L = SHOW_PHOTO if info["kind"] == "photo" else min(SHOW_VIDEO, max(2.2, info["duration"]))
@@ -563,7 +564,7 @@ def main():
             end_card(end, a.category, tmp)
             parts.append(end)
             lengths.append(END_LEN)
-        if a.style == "show" and not a.story:
+        if a.style == "show" and (not a.story or serie):
             pool = SHOW_TRANS[:]
             rng.shuffle(pool)
             tr = []

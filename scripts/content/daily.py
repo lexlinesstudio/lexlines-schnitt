@@ -310,13 +310,15 @@ def wunsch_reels(today):
                 ext = ".jpg" if any(k in kind for k in ("jpeg", "image2", "png", "webp")) else ".mp4"
                 os.rename(dst, dst + ext)
                 paths.append(dst + ext)
-            out = os.path.join(tmp, f"{key}_wunsch_{r['id']}_{today}.mp4")
+            kind = "story" if r.get("kind") == "story" else "reel"
+            out = os.path.join(tmp, f"{key}_wunsch_{kind}_{r['id']}_{today}.mp4")
             status, note, cid = 2, "", 0
             if len(paths) >= 2:
                 try:
                     run([sys.executable, os.path.join(HERE, "make_reel.py"), "--category", key, "--counter", "0", "--style", "show",
-                         "--max", str(len(paths)), "--keep-order", "--alle", "--min", "2", "--out", out, *paths])
-                    res = ingest(out, key, "reel", today, ids, caption="")
+                         "--max", str(len(paths)), "--keep-order", "--alle", "--min", "2",
+                         *(["--story"] if kind == "story" else []), "--out", out, *paths])
+                    res = ingest(out, key, kind, today, ids, caption="")
                     cid = int((res or {}).get("id") or 0)
                     status = 1
                 except subprocess.CalledProcessError:
@@ -326,7 +328,7 @@ def wunsch_reels(today):
             api_request(f"{API}?request_done={r['id']}",
                         data=urllib.parse.urlencode({"status": status, "cid": cid, "note": note}).encode(),
                         headers={"Content-Type": "application/x-www-form-urlencoded"})
-            print(f"Wunsch-Reel {r['id']}: " + ("fertig" if status == 1 else note))
+            print(f"Wunsch-{kind} {r['id']}: " + ("fertig" if status == 1 else note))
 
 def haar_content(today, day_no):
     """Haarpigmentierung: nur geprüfte Vorher/Nachher-Paare und Info-Reels (haar_reels.py).
